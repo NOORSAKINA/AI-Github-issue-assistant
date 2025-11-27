@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI GitHub Issue Assistant</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; margin:0; background:#f6f7fb; color:#111; }
+    .container { max-width:900px; margin:36px auto; background:white; padding:22px; border-radius:10px; box-shadow: 0 6px 24px rgba(18, 23, 40, .06); }
+    h1 { margin:0 0 8px 0; font-size:22px; }
+    label { display:block; margin-top:12px; font-weight:600; }
+    input[type="text"], input[type="number"], input[type="password"], textarea {
+      width:100%; padding:10px 12px; margin-top:6px; border:1px solid #e2e7ef; border-radius:8px; font-size:14px;
+    }
+    button { margin-top:14px; padding:10px 14px; border-radius:8px; border:0; background:#0b67ff; color:white; font-weight:600; cursor:pointer; }
+    button.secondary { background:#444; margin-left:8px; }
+    pre { background:#0f1724; color:#e6eef8; padding:12px; border-radius:8px; overflow:auto; max-height:380px; }
+    .row { display:flex; gap:10px; align-items:center; }
+    .muted { color:#6b7280; font-size:13px; }
+    .error { color:#b91c1c; margin-top:8px; }
+    .success { color:#05672b; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🌱 AI-Powered GitHub Issue Assistant</h1>
+    <div class="muted">Enter a public GitHub repository and issue number. Backend must be running at <code>http://localhost:8000</code>.</div>
+
+    <label for="repo">GitHub repository URL</label>
+    <input id="repo" type="text" placeholder="https://github.com/facebook/react" />
+
+    <label for="issue">Issue Number</label>
+    <input id="issue" type="number" min="1" value="1" />
+
+    <label for="token">GitHub token (optional, for private repos / rate limits)</label>
+    <input id="token" type="password" placeholder="ghp_..." />
+
+    <div style="margin-top:12px;">
+      <button id="analyzeBtn">Analyze issue</button>
+      <button id="clearBtn" class="secondary">Clear</button>
+    </div>
+
+    <div id="status" style="margin-top:12px;"></div>
+
+    <h3 style="margin-top:18px">Result</h3>
+    <pre id="output">No result yet.</pre>
+
+    <div style="margin-top:10px;">
+      <button id="downloadBtn" class="secondary" disabled>Download JSON</button>
+    </div>
+  </div>
+
+  <script>
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const repoInput = document.getElementById('repo');
+    const issueInput = document.getElementById('issue');
+    const tokenInput = document.getElementById('token');
+    const statusDiv = document.getElementById('status');
+    const outputPre = document.getElementById('output');
+    const downloadBtn = document.getElementById('downloadBtn');
+
+    function showStatus(text, type='info') {
+      statusDiv.innerHTML = '';
+      const el = document.createElement('div');
+      el.textContent = text;
+      if (type === 'error') el.className = 'error';
+      if (type === 'success') el.className = 'success';
+      statusDiv.appendChild(el);
+    }
+
+    function enableDownload(data) {
+      downloadBtn.disabled = false;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      downloadBtn.onclick = () => {
+        const a = document.createElement('a');
+        a.href = url;
+        const issueNum = issueInput.value || 'issue';
+        a.download = `github-issue-${issueNum}-analysis.json`;
+        a.click();
+      };
+    }
+
+    clearBtn.addEventListener('click', () => {
+      repoInput.value = '';
+      issueInput.value = 1;
+      tokenInput.value = '';
+      outputPre.textContent = 'No result yet.';
+      statusDiv.innerHTML = '';
+      downloadBtn.disabled = true;
+    });
+
+    analyzeBtn.addEventListener('click', async () => {
+      const repo = repoInput.value.trim();
+      const issueNumber = Number(issueInput.value);
+      const githubToken = tokenInput.value.trim() || null;
+
+      if (!repo) { showStatus('Please enter a repository URL.', 'error'); return; }
+      if (!issueNumber || issueNumber <= 0) { showStatus('Please enter a valid issue number.', 'error'); return; }
+
+      showStatus('Contacting backend...', 'info');
+      outputPre.textContent = 'Loading...';
+      downloadBtn.disabled = true;
+
+      try {
+        const resp = await fetch('http://127.0.0.1:8000/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            repo_url: repo,
+            issue_number: issueNumber,
+            github_token: githubToken,
+            model_name: null    // optional, backend default will be used
+          })
+        });
+
+        if (!resp.ok) {
+          const text = await resp.text();
+          showStatus(`Backend error: ${resp.status} — ${text}`, 'error');
+          outputPre.textContent = 'Error — see status above.';
+          return;
+        }
+
+        const data = await resp.json();
+        outputPre.textContent = JSON.stringify(data, null, 2);
+        showStatus('Analysis complete!', 'success');
+        enableDownload(data);
+      } catch (err) {
+        showStatus('Connection error — is the backend running? ' + err.message, 'error');
+        outputPre.textContent = 'Connection error.';
+      }
+    });
+  </script>
+</body>
+</html>
